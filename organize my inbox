@@ -1,0 +1,78 @@
+function organizeMyInbox() {
+  // --- CONFIGURATION ---
+  const myEmail = Session.getActiveUser().getEmail().toLowerCase();
+  
+  // Add any specific emails that should always go to "Read Me"
+  const readMeSenders = [
+    "support@XXX.com"
+  ];
+
+  const recruitingDomains = ["xxx.com", "xxx.com"];
+  const recruitingKeywords = ["recruiting", "role", "contract", "consulting", "survey"];
+  const financeTriggers = ["bank", "transaction", "statement", "demat", "credited", "debited"];
+
+  // --- LABEL SETUP ---
+  const getLabel = (name) => GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+  const labels = {
+    school: getLabel("School"),
+    finance: getLabel("Finance"),
+    recruiting: getLabel("Recruiting"),
+    readMe: getLabel("Read Me")
+  };
+
+  // --- START PROCESSING ---
+  const threads = GmailApp.search('newer_than:1m');
+
+  for (let i = 0; i < threads.length; i++) {
+    const thread = threads[i];
+    const firstMsg = thread.getMessages()[0];
+    const from = firstMsg.getFrom().toLowerCase();
+    const to = firstMsg.getTo().toLowerCase();
+    const subject = firstMsg.getSubject().toLowerCase();
+    const body = firstMsg.getPlainBody().toLowerCase();
+    const isMarketing = firstMsg.getRawContent().includes("List-Unsubscribe");
+
+    // 1. Calendar Cleanup (Trash acceptances/notifications)
+   const isCalendarNotification = from.includes("calendar-notification@google.com");
+   const isCalendarAction = subject.includes("accepted:") || 
+                             subject.includes("declined:") || 
+                             subject.includes("tentatively accepted:") ||
+                             subject.includes("updated invitation:") ||
+                             subject.includes("canceled event:") ||
+                             subject.includes("notification:")
+    
+    if (isCalendarNotification || isCalendarAction) {
+      thread.moveToTrash();
+      continue; // Move to the next email immediately
+    }
+
+    // 2. School
+    if (from.includes("@abcacademy.com")) {
+      thread.addLabel(labels.school);
+    }
+
+    // 3. Finance
+    if (!isMarketing && financeTriggers.some(word => from.includes(word) || subject.includes(word) || body.includes(word))) {
+      thread.addLabel(labels.finance);
+    }
+
+    // 4. Recruiting
+    const isRecruiting = recruitingDomains.some(d => from.includes(d)) || 
+                         (!isMarketing && to.includes(myEmail) && recruitingKeywords.some(k => subject.includes(k)));
+    
+    if (isRecruiting) {
+      thread.addLabel(labels.recruiting);
+      thread.moveToArchive();
+    }
+
+    // 5. Generic "Read Me" Logic
+    const isSpecificSender = readMeSenders.some(sender => from.includes(sender.toLowerCase()));
+    const isDirectEmail = !isMarketing && to.includes(myEmail);
+
+    if (isSpecificSender || isDirectEmail) {
+      if (isSpecificSender) thread.markRead(); // Auto-read for specific senders
+      thread.addLabel(labels.readMe);
+      // Optional: thread.moveToArchive(); // Uncomment if you want Read Me out of Inbox
+    }
+  }
+}
